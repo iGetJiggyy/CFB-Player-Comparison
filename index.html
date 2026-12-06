@@ -186,6 +186,53 @@
   </div>
 
 <style>
+  .draftwrap{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:14px;}
+  @media (max-width:640px){.draftwrap{grid-template-columns:1fr;}}
+  .draftcol{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;}
+  .draftcol-head{font-size:11.5px;font-weight:700;letter-spacing:.5px;color:var(--text-dim);text-transform:uppercase;margin-bottom:8px;}
+  .draftrow{display:grid;grid-template-columns:1fr 60px 24px;gap:6px;align-items:center;margin-bottom:6px;}
+  .draftrow input{
+    background:var(--surface2);border:1px solid var(--border-soft);color:var(--text);
+    border-radius:6px;padding:6px 8px;font-size:13px;font-family:inherit;width:100%;
+  }
+  .draftrow input.dlabel{text-transform:uppercase;letter-spacing:.3px;}
+  .draftrow input.dvalue{text-align:center;}
+  .draftrow input:focus{outline:none;border-color:var(--text-faint);}
+  .draftrow .rm-draft{background:transparent;border:none;color:var(--text-faint);cursor:pointer;font-size:13px;}
+  .draftrow .rm-draft:hover{color:var(--red);}
+  .draftadd{
+    width:100%;background:var(--surface2);border:1px dashed var(--border);color:var(--text-dim);
+    border-radius:8px;padding:7px;font-size:12.5px;cursor:pointer;font-family:inherit;margin-top:2px;
+  }
+  .draftadd:hover{border-color:var(--green);color:var(--green);}
+
+  .compare-btn{
+    width:100%;background:var(--green);color:#06210f;border:none;border-radius:var(--radius-sm);
+    padding:13px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;
+    margin-bottom:16px;letter-spacing:.3px;transition:filter .15s,transform .05s;
+  }
+  .compare-btn:hover{filter:brightness(1.08);}
+  .compare-btn:active{transform:scale(0.99);}
+  .compare-hint{font-size:11.5px;color:var(--text-faint);text-align:center;margin:-8px 0 16px;}
+</style>
+
+  <div class="draftwrap">
+    <div class="draftcol">
+      <div class="draftcol-head">Stats visible on card A</div>
+      <div class="draftrows" id="draftRowsA"></div>
+      <button class="draftadd" data-side="a">+ Add stat</button>
+    </div>
+    <div class="draftcol">
+      <div class="draftcol-head">Stats visible on card B</div>
+      <div class="draftrows" id="draftRowsB"></div>
+      <button class="draftadd" data-side="b">+ Add stat</button>
+    </div>
+  </div>
+
+  <button class="compare-btn" id="compareBtn">Compare</button>
+  <div class="compare-hint" id="compareHint">Only the stats both cards show will carry into the comparison below.</div>
+
+<style>
   .statlist{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;}
   .statrow{padding:11px 16px;border-bottom:1px solid var(--border-soft);}
   .statrow:last-child{border-bottom:none;}
@@ -276,6 +323,18 @@ let state = {
   pos: ["", ""],
   team: ["", ""],
   photos: [null, null],
+  // draftA/draftB: what you type in from each card individually — the two cards don't
+  // always show the same stats, so these stay separate until you hit Compare.
+  draftA: [
+    {label:"SPD", value:"83"}, {label:"THP", value:"88"}, {label:"SAC", value:"83"},
+    {label:"MAC", value:"88"}, {label:"DAC", value:"90"}, {label:"TUP", value:"83"},
+    {label:"RUN", value:"84"}, {label:"PAC", value:"81"}
+  ],
+  draftB: [
+    {label:"SPD", value:"82"}, {label:"THP", value:"86"}, {label:"SAC", value:"87"},
+    {label:"MAC", value:"86"}, {label:"DAC", value:"87"}, {label:"TUP", value:"88"},
+    {label:"RUN", value:"78"}, {label:"PAC", value:"80"}
+  ],
   stats: [
     {label:"SPD", a:83, b:82},
     {label:"THP", a:88, b:86},
@@ -300,6 +359,14 @@ function setFootnote(text){
 
 function normalizeState(s){
   if(!s.history) s.history = [];
+  // Back-compat: older saved states only have `stats` — seed drafts from it
+  // so the new per-card entry boxes aren't empty on first load.
+  if(!Array.isArray(s.draftA)){
+    s.draftA = (s.stats || []).map(st => ({label: st.label, value: st.a != null ? String(st.a) : ''}));
+  }
+  if(!Array.isArray(s.draftB)){
+    s.draftB = (s.stats || []).map(st => ({label: st.label, value: st.b != null ? String(st.b) : ''}));
+  }
   return s;
 }
 
@@ -585,8 +652,72 @@ function renderStats(){
   });
 }
 
+function renderDraft(side){
+  const L = side === 'a' ? 'A' : 'B';
+  const rows = state['draft'+L];
+  const wrap = document.getElementById('draftRows'+L);
+  wrap.innerHTML = '';
+  rows.forEach((r, i) => {
+    const row = document.createElement('div');
+    row.className = 'draftrow';
+    row.innerHTML = `
+      <input class="dlabel" value="${r.label}" data-i="${i}" data-field="label" placeholder="STAT" />
+      <input class="dvalue" value="${r.value}" data-i="${i}" data-field="value" placeholder="00" inputmode="numeric" maxlength="3" />
+      <button class="rm-draft" data-i="${i}" title="Remove stat">✕</button>
+    `;
+    wrap.appendChild(row);
+  });
+
+  wrap.querySelectorAll('input[data-field="label"]').forEach(el => {
+    el.addEventListener('change', e => {
+      const i = Number(e.target.dataset.i);
+      rows[i].label = e.target.value.toUpperCase().trim();
+      saveState();
+    });
+  });
+  wrap.querySelectorAll('input[data-field="value"]').forEach(el => {
+    el.addEventListener('change', e => {
+      const i = Number(e.target.dataset.i);
+      rows[i].value = e.target.value.trim();
+      saveState();
+    });
+  });
+  wrap.querySelectorAll('.rm-draft').forEach(el => {
+    el.addEventListener('click', e => {
+      const i = Number(e.target.dataset.i);
+      rows.splice(i, 1);
+      saveState();
+      renderDraft(side);
+    });
+  });
+}
+
+function compareDrafts(){
+  const norm = l => (l || '').trim().toUpperCase();
+  const matched = [];
+  state.draftA.forEach(rowA => {
+    const labelA = norm(rowA.label);
+    if(!labelA || rowA.value === '' || rowA.value == null) return;
+    const rowB = state.draftB.find(r => norm(r.label) === labelA && r.value !== '' && r.value != null);
+    if(!rowB) return;
+    const a = Math.max(0, Math.min(99, parseInt(rowA.value, 10) || 0));
+    const b = Math.max(0, Math.min(99, parseInt(rowB.value, 10) || 0));
+    matched.push({label: labelA, a, b});
+  });
+  state.stats = matched;
+  saveState();
+  render();
+  if(matched.length === 0){
+    setFootnote('No matching stats found between the two cards — check the labels match (e.g. both say "SPD").');
+  }
+  const statListEl = document.getElementById('statList');
+  if(statListEl) statListEl.scrollIntoView({behavior:'smooth', block:'start'});
+}
+
 function render(){
   renderPlayerFields();
+  renderDraft('a');
+  renderDraft('b');
   renderStats();
   const countEl = document.getElementById('historyCount');
   if(countEl) countEl.textContent = state.history.length;
@@ -680,10 +811,26 @@ document.getElementById('addStatBtn').addEventListener('click', () => {
   render();
 });
 
+document.querySelectorAll('.draftadd').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const side = btn.dataset.side; // 'a' or 'b'
+    state['draft'+(side==='a'?'A':'B')].push({label:'', value:''});
+    saveState();
+    renderDraft(side);
+  });
+});
+
+document.getElementById('compareBtn').addEventListener('click', () => {
+  compareDrafts();
+});
+
 document.getElementById('presetSelect').addEventListener('change', e => {
   const key = e.target.value;
   if(!key) return;
-  state.stats = presets[key].map(l => ({label:l, a:70, b:70}));
+  // Seed both cards' entry boxes with this position's usual stat labels, left blank —
+  // fill in only what each leaked card actually shows, then hit Compare.
+  state.draftA = presets[key].map(l => ({label:l, value:''}));
+  state.draftB = presets[key].map(l => ({label:l, value:''}));
   saveState();
   render();
   e.target.value = '';
@@ -695,6 +842,8 @@ document.getElementById('resetBtn').addEventListener('click', () => {
     pos: ["", ""],
     team: ["", ""],
     photos: [null, null],
+    draftA: [],
+    draftB: [],
     stats: [{label:"OVR STAT", a:70, b:70}],
     history: state.history || [] // reset the comparison, keep your saved history
   };
