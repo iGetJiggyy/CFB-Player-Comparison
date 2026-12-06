@@ -122,6 +122,8 @@
   }
   .photo-remove:hover{color:var(--red);border-color:var(--red);}
 
+  .photo-slot:focus-visible{outline:2px solid var(--green);outline-offset:2px;}
+
   .pfields{display:flex;flex-direction:column;gap:8px;}
   .pfields input{
     background:var(--surface2);border:1px solid var(--border-soft);color:var(--text);
@@ -131,14 +133,16 @@
   .pfields input.name{font-weight:700;font-size:15px;}
   .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
   .row2 input{font-size:12.5px;text-align:center;color:var(--text-dim);}
+  .url-input{font-size:12px!important;color:var(--text-dim);}
+  .url-input::placeholder{color:var(--text-faint);}
 </style>
 
   <div class="players">
     <div class="pcard" id="cardA">
-      <div class="photo-slot" id="photoSlotA">
+      <div class="photo-slot" id="photoSlotA" tabindex="0" title="Click to browse, or click then paste (Ctrl+V) a copied image">
         <div class="photo-placeholder" id="photoPlaceholderA">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h3l2-2h6l2 2h3v13H4z"/><circle cx="12" cy="13" r="3.4"/></svg>
-          <span>Add player photo</span>
+          <span>Click to upload, or click here and paste (Ctrl+V)</span>
         </div>
         <img id="photoImgA" style="display:none;" />
         <div class="photo-badge" id="ovrBadgeA" style="display:none;">
@@ -147,6 +151,7 @@
         <div class="photo-remove" id="photoRemoveA" style="display:none;">✕</div>
         <input type="file" id="photoInputA" accept="image/*" />
       </div>
+      <input class="url-input" id="urlInputA" placeholder="...or paste an image URL (imgur, etc.) here" />
       <div class="pfields">
         <input class="name" id="nameA" value="Player A" placeholder="Player name" />
         <div class="row2">
@@ -157,10 +162,10 @@
     </div>
 
     <div class="pcard" id="cardB">
-      <div class="photo-slot" id="photoSlotB">
+      <div class="photo-slot" id="photoSlotB" tabindex="0" title="Click to browse, or click then paste (Ctrl+V) a copied image">
         <div class="photo-placeholder" id="photoPlaceholderB">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h3l2-2h6l2 2h3v13H4z"/><circle cx="12" cy="13" r="3.4"/></svg>
-          <span>Add player photo</span>
+          <span>Click to upload, or click here and paste (Ctrl+V)</span>
         </div>
         <img id="photoImgB" style="display:none;" />
         <div class="photo-badge" id="ovrBadgeB" style="display:none;">
@@ -169,6 +174,7 @@
         <div class="photo-remove" id="photoRemoveB" style="display:none;">✕</div>
         <input type="file" id="photoInputB" accept="image/*" />
       </div>
+      <input class="url-input" id="urlInputB" placeholder="...or paste an image URL (imgur, etc.) here" />
       <div class="pfields">
         <input class="name" id="nameB" value="Player B" placeholder="Player name" />
         <div class="row2">
@@ -488,6 +494,15 @@ function renderPlayerFields(){
     const placeholder = document.getElementById('photoPlaceholder'+L);
     const removeBtn = document.getElementById('photoRemove'+L);
     if(state.photos[i]){
+      img.onerror = () => {
+        img.style.display = 'none';
+        placeholder.style.display = 'flex';
+        placeholder.querySelector('span').textContent = 'That image link didn’t load — try again';
+        removeBtn.style.display = 'flex'; // still removable so you can clear the bad link
+      };
+      img.onload = () => {
+        placeholder.querySelector('span').textContent = 'Click to upload, or click here and paste (Ctrl+V)';
+      };
       img.src = state.photos[i];
       img.style.display = 'block';
       placeholder.style.display = 'none';
@@ -577,6 +592,37 @@ function render(){
   if(countEl) countEl.textContent = state.history.length;
 }
 
+function normalizeImageUrl(raw){
+  let url = (raw || '').trim();
+  if(!url) return '';
+  // bare imgur page/share links (imgur.com/abc123, imgur.com/gallery/abc123, imgur.com/a/abc123)
+  // don't point straight at an image file — rewrite to the direct i.imgur.com link.
+  const m = url.match(/^https?:\/\/(www\.)?imgur\.com\/(gallery\/|a\/)?([a-zA-Z0-9]+)\/?$/i);
+  if(m && !/\.(png|jpe?g|gif|webp)$/i.test(url)){
+    return `https://i.imgur.com/${m[3]}.jpg`;
+  }
+  return url;
+}
+
+function setPhotoFromFile(i, file){
+  if(!file || !file.type || !file.type.startsWith('image/')) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    state.photos[i] = ev.target.result;
+    saveState();
+    render();
+  };
+  reader.readAsDataURL(file);
+}
+
+function setPhotoFromUrl(i, rawUrl){
+  const url = normalizeImageUrl(rawUrl);
+  if(!url) return;
+  state.photos[i] = url;
+  saveState();
+  render();
+}
+
 ['A','B'].forEach((L, i) => {
   document.getElementById('name'+L).addEventListener('change', e => { state.names[i] = e.target.value; saveState(); });
   document.getElementById('pos'+L).addEventListener('change', e => { state.pos[i] = e.target.value; saveState(); render(); });
@@ -585,27 +631,46 @@ function render(){
   const slot = document.getElementById('photoSlot'+L);
   const input = document.getElementById('photoInput'+L);
   const removeBtn = document.getElementById('photoRemove'+L);
+  const urlInput = document.getElementById('urlInput'+L);
 
   slot.addEventListener('click', e => {
     if(e.target === removeBtn) return;
     input.click();
   });
   input.addEventListener('change', e => {
-    const file = e.target.files[0];
-    if(!file) return;
-    const reader = new FileReader();
-    reader.onload = ev => {
-      state.photos[i] = ev.target.result;
-      saveState();
-      render();
-    };
-    reader.readAsDataURL(file);
+    setPhotoFromFile(i, e.target.files[0]);
   });
   removeBtn.addEventListener('click', e => {
     e.stopPropagation();
     state.photos[i] = null;
     saveState();
     render();
+  });
+
+  // Click the slot, then Ctrl+V a copied image (screenshot, copied card art) or a copied image URL.
+  slot.addEventListener('paste', e => {
+    const cd = e.clipboardData || window.clipboardData;
+    if(!cd) return;
+    const fileItem = Array.from(cd.items || []).find(it => it.kind === 'file' && it.type.startsWith('image/'));
+    if(fileItem){
+      e.preventDefault();
+      setPhotoFromFile(i, fileItem.getAsFile());
+      return;
+    }
+    const text = cd.getData('text/plain');
+    if(text && /^https?:\/\//i.test(text.trim())){
+      e.preventDefault();
+      setPhotoFromUrl(i, text);
+    }
+  });
+
+  // Dedicated URL field — paste or type an imgur (or any direct image) link here.
+  urlInput.addEventListener('change', e => {
+    setPhotoFromUrl(i, e.target.value);
+    e.target.value = '';
+  });
+  urlInput.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){ e.preventDefault(); e.target.blur(); }
   });
 });
 
