@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CUT 27 Player Compare</title>
+<style>
+  :root{
+    --bg:#0b0e14;
+    --surface:#121722;
+    --surface2:#1a2130;
+    --surface3:#232c3f;
+    --border:#2a3346;
+    --border-soft:#1e2636;
+    --text:#f1f4f9;
+    --text-dim:#9aa5ba;
+    --text-faint:#5e6a82;
+    --green:#4ade80;
+    --green-dim:#1c3a2a;
+    --grey:#7c8599;
+    --red:#f87171;
+    --gold:#e8c15a;
+    --radius:14px;
+    --radius-sm:8px;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;
+  }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);min-height:100vh;}
+</style>
+</head>
+<body>
+
+<style>
+  .page{max-width:1080px;margin:0 auto;padding:28px 20px 60px;}
+  .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px;flex-wrap:wrap;}
+  .brand{display:flex;flex-direction:column;gap:2px;}
+  .brand h1{font-size:19px;font-weight:700;margin:0;letter-spacing:.3px;}
+  .brand span{font-size:12px;color:var(--text-faint);}
+  .topbar-actions{display:flex;gap:8px;flex-wrap:wrap;}
+  .btn{
+    background:var(--surface2);color:var(--text);border:1px solid var(--border);
+    border-radius:var(--radius-sm);padding:9px 14px;font-size:13px;font-weight:500;
+    cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:border-color .15s,background .15s;
+  }
+  .btn:hover{border-color:var(--text-faint);background:var(--surface3);}
+  .btn.primary{border-color:var(--green);color:var(--green);}
+  .btn.primary:hover{background:var(--green-dim);}
+  select.btn{appearance:none;-webkit-appearance:none;padding-right:30px;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0l5 6 5-6z' fill='%239aa5ba'/></svg>");
+    background-repeat:no-repeat;background-position:right 12px center;}
+</style>
+<div class="page">
+
+  <div class="topbar">
+    <div class="brand">
+      <h1>CUT 27 Player Compare</h1>
+      <span>Click a card to drop in a player photo, fill in ratings, compare</span>
+    </div>
+    <div class="topbar-actions">
+      <select class="btn" id="presetSelect">
+        <option value="">Load stat preset…</option>
+        <option value="QB">QB</option>
+        <option value="HB">HB</option>
+        <option value="WR_TE">WR / TE</option>
+        <option value="OL">OL</option>
+        <option value="DL">DL / EDGE</option>
+        <option value="LB">LB</option>
+        <option value="DB">CB / S</option>
+      </select>
+      <button class="btn" id="resetBtn"><i data-icon="refresh"></i> Reset</button>
+    </div>
+  </div>
+
+<style>
+  .players{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;}
+  @media (max-width:640px){.players{grid-template-columns:1fr;}}
+
+  .pcard{
+    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    padding:16px;display:flex;flex-direction:column;gap:14px;
+  }
+
+  .photo-slot{
+    position:relative;aspect-ratio:3/4;border-radius:var(--radius-sm);overflow:hidden;
+    background:var(--surface2);border:1.5px dashed var(--border);
+    display:flex;align-items:center;justify-content:center;cursor:pointer;
+  }
+  .photo-slot:hover{border-color:var(--text-faint);}
+  .photo-slot img{width:100%;height:100%;object-fit:cover;display:block;}
+  .photo-placeholder{display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--text-faint);padding:20px;text-align:center;}
+  .photo-placeholder svg{width:30px;height:30px;opacity:.7;}
+  .photo-placeholder span{font-size:12.5px;font-weight:500;}
+  .photo-slot input[type=file]{display:none;}
+
+  .photo-badge{
+    position:absolute;top:8px;left:8px;background:rgba(10,13,20,.72);backdrop-filter:blur(3px);
+    border:1px solid var(--border);border-radius:7px;padding:4px 9px;font-weight:700;font-size:18px;
+    display:flex;flex-direction:column;align-items:center;line-height:1.05;min-width:38px;
+  }
+  .photo-badge .pos{font-size:9px;font-weight:600;color:var(--text-dim);letter-spacing:.5px;margin-top:1px;}
+  .photo-remove{
+    position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;
+    background:rgba(10,13,20,.72);border:1px solid var(--border);color:var(--text-dim);
+    display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:13px;line-height:1;
+  }
+  .photo-remove:hover{color:var(--red);border-color:var(--red);}
+
+  .pfields{display:flex;flex-direction:column;gap:8px;}
+  .pfields input{
+    background:var(--surface2);border:1px solid var(--border-soft);color:var(--text);
+    border-radius:8px;padding:8px 10px;font-size:13.5px;width:100%;font-family:inherit;
+  }
+  .pfields input:focus{outline:none;border-color:var(--text-faint);}
+  .pfields input.name{font-weight:700;font-size:15px;}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .row2 input{font-size:12.5px;text-align:center;color:var(--text-dim);}
+</style>
+
+  <div class="players">
+    <div class="pcard" id="cardA">
+      <div class="photo-slot" id="photoSlotA">
+        <div class="photo-placeholder" id="photoPlaceholderA">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h3l2-2h6l2 2h3v13H4z"/><circle cx="12" cy="13" r="3.4"/></svg>
+          <span>Add player photo</span>
+        </div>
+        <img id="photoImgA" style="display:none;" />
+        <div class="photo-badge" id="ovrBadgeA" style="display:none;">
+          <span id="ovrValA">--</span><span class="pos" id="ovrPosA"></span>
+        </div>
+        <div class="photo-remove" id="photoRemoveA" style="display:none;">✕</div>
+        <input type="file" id="photoInputA" accept="image/*" />
+      </div>
+      <div class="pfields">
+        <input class="name" id="nameA" value="Player A" placeholder="Player name" />
+        <div class="row2">
+          <input id="posA" value="" placeholder="Position" />
+          <input id="teamA" value="" placeholder="Team" />
+        </div>
+      </div>
+    </div>
+
+    <div class="pcard" id="cardB">
+      <div class="photo-slot" id="photoSlotB">
+        <div class="photo-placeholder" id="photoPlaceholderB">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h3l2-2h6l2 2h3v13H4z"/><circle cx="12" cy="13" r="3.4"/></svg>
+          <span>Add player photo</span>
+        </div>
+        <img id="photoImgB" style="display:none;" />
+        <div class="photo-badge" id="ovrBadgeB" style="display:none;">
+          <span id="ovrValB">--</span><span class="pos" id="ovrPosB"></span>
+        </div>
+        <div class="photo-remove" id="photoRemoveB" style="display:none;">✕</div>
+        <input type="file" id="photoInputB" accept="image/*" />
+      </div>
+      <div class="pfields">
+        <input class="name" id="nameB" value="Player B" placeholder="Player name" />
+        <div class="row2">
+          <input id="posB" value="" placeholder="Position" />
+          <input id="teamB" value="" placeholder="Team" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+<style>
+  .statlist{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;}
+  .statrow{padding:11px 16px;border-bottom:1px solid var(--border-soft);}
+  .statrow:last-child{border-bottom:none;}
+  .statrow-top{display:grid;grid-template-columns:76px 1fr 76px;align-items:center;gap:8px;margin-bottom:7px;}
+  .val-wrap{display:flex;align-items:center;justify-content:center;gap:6px;}
+  .val-wrap.a{flex-direction:row-reverse;}
+  .val{font-size:16px;font-weight:700;text-align:center;min-width:20px;color:var(--text);}
+  .val.win{color:var(--green);}
+  .delta{font-size:10.5px;font-weight:700;color:var(--green);background:var(--green-dim);padding:1px 5px;border-radius:5px;}
+  .label{text-align:center;font-size:11.5px;letter-spacing:.5px;color:var(--text-dim);text-transform:uppercase;}
+  .label input{
+    background:transparent;border:none;color:var(--text-dim);text-align:center;
+    font-size:11.5px;letter-spacing:.5px;text-transform:uppercase;width:100%;font-family:inherit;
+  }
+  .label input:focus{outline:1px solid var(--border);border-radius:4px;}
+  .bar-track{position:relative;height:5px;background:var(--surface2);border-radius:3px;}
+  .bar-fill{position:absolute;top:0;bottom:0;border-radius:3px;}
+  .bar-fill.left{right:50%;}
+  .bar-fill.right{left:50%;}
+  .midline{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--border);}
+  .rm-row{background:transparent;border:none;color:var(--text-faint);cursor:pointer;font-size:13px;padding:0 4px;float:right;}
+  .rm-row:hover{color:var(--red);}
+
+  .addrow{padding:10px 16px;}
+  .addrow button{
+    width:100%;background:var(--surface2);border:1px dashed var(--border);color:var(--text-dim);
+    border-radius:8px;padding:9px;font-size:13px;cursor:pointer;font-family:inherit;
+  }
+  .addrow button:hover{border-color:var(--green);color:var(--green);}
+
+  .footnote{color:var(--text-faint);font-size:11.5px;margin-top:12px;text-align:center;}
+</style>
+
+  <div class="statlist" id="statList"></div>
+
+  <div class="addrow">
+    <button id="addStatBtn">+ Add stat row</button>
+  </div>
+
+  <div class="footnote" id="footnote">Photos and stats are saved in this browser, so they'll still be here next time you open this page.</div>
+
+</div>
+
+<script>
+const STORAGE_KEY = 'cut27-compare-state-v1';
+
+const presets = {
+  QB: ["SPD","THP","SAC","MAC","DAC","TUP","RUN","PAC"],
+  HB: ["SPD","AGI","ACC","CAR","BTK","TRK","JKM","SPM"],
+  WR_TE: ["SPD","ACC","CTH","CIT","SRR","MRR","DRR","RLS","JMP","RET","SPC"],
+  OL: ["ACC","AWR","COD","IBL","PBK","PBF","PBP","RBK","RBF","RBP","LBK","SPD","STR"],
+  DL: ["STR","FMV","PMV","BSH","TAK","PUR","AWR"],
+  LB: ["SPD","TAK","POW","PUR","ZCV","MCV","PRC"],
+  DB: ["SPD","ACC","AWR","CTH","COD","JMP","MCV","PRC","PRS","PUR","TAK","ZCV"]
+};
+
+let state = {
+  names: ["Player A", "Player B"],
+  pos: ["", ""],
+  team: ["", ""],
+  photos: [null, null],
+  stats: [
+    {label:"SPD", a:83, b:82},
+    {label:"THP", a:88, b:86},
+    {label:"SAC", a:83, b:87},
+    {label:"MAC", a:88, b:86},
+    {label:"DAC", a:90, b:87},
+    {label:"TUP", a:83, b:88},
+    {label:"RUN", a:84, b:78},
+    {label:"PAC", a:81, b:80}
+  ]
+};
+
+let syncEnabled = false;      // flips true once a GET to /api/state succeeds
+let saveTimer = null;
+const footnoteEl = document.getElementById('footnote');
+
+function setFootnote(text){
+  if(footnoteEl) footnoteEl.textContent = text;
+}
+
+function loadLocal(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(parsed && parsed.stats) state = parsed;
+    }
+  }catch(e){ /* storage unavailable, fall back to default state */ }
+}
+
+function saveLocal(){
+  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){ /* storage unavailable, skip persistence */ }
+}
+
+async function loadState(){
+  loadLocal(); // instant paint from whatever's cached locally
+  try{
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    if(res.ok){
+      const remote = await res.json();
+      syncEnabled = true;
+      if(remote && remote.stats){
+        state = remote;
+        saveLocal();
+      }
+      setFootnote('Synced — changes here show up on every device that opens this page.');
+    }else{
+      setFootnote('Saved in this browser only — the sync backend isn’t set up yet.');
+    }
+  }catch(e){
+    setFootnote('Saved in this browser only — the sync backend isn’t set up yet.');
+  }
+}
+
+function saveState(){
+  saveLocal(); // always keep the local copy current, instantly
+  if(!syncEnabled) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    fetch('/api/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state)
+    }).catch(() => { /* offline or backend hiccup — local copy is still safe */ });
+  }, 500);
+}
+
+const listEl = document.getElementById('statList');
+const sideKey = {a:0, b:1};
+
+function computeOVR(side){
+  const vals = state.stats.map(s => Number(side==='a'?s.a:s.b)).filter(v => !isNaN(v));
+  if(!vals.length) return '--';
+  return Math.round(vals.reduce((x,y)=>x+y,0)/vals.length);
+}
+
+function renderPlayerFields(){
+  ['A','B'].forEach((L, i) => {
+    document.getElementById('name'+L).value = state.names[i];
+    document.getElementById('pos'+L).value = state.pos[i];
+    document.getElementById('team'+L).value = state.team[i];
+
+    const img = document.getElementById('photoImg'+L);
+    const placeholder = document.getElementById('photoPlaceholder'+L);
+    const removeBtn = document.getElementById('photoRemove'+L);
+    if(state.photos[i]){
+      img.src = state.photos[i];
+      img.style.display = 'block';
+      placeholder.style.display = 'none';
+      removeBtn.style.display = 'flex';
+    }else{
+      img.style.display = 'none';
+      placeholder.style.display = 'flex';
+      removeBtn.style.display = 'none';
+    }
+
+    const side = i===0?'a':'b';
+    document.getElementById('ovrVal'+L).textContent = computeOVR(side);
+    document.getElementById('ovrPos'+L).textContent = state.pos[i] || '';
+    document.getElementById('ovrBadge'+L).style.display = state.photos[i] ? 'flex' : 'none';
+  });
+}
+
+function renderStats(){
+  listEl.innerHTML = '';
+  state.stats.forEach((s, i) => {
+    const a = Number(s.a) || 0;
+    const b = Number(s.b) || 0;
+    const max = Math.max(a, b, 1);
+    const aPct = (a / max) * 50;
+    const bPct = (b / max) * 50;
+    const tie = a === b;
+    const diff = Math.abs(a - b);
+    const deltaA = (!tie && a > b) ? `<span class="delta">+${diff}</span>` : '';
+    const deltaB = (!tie && b > a) ? `<span class="delta">+${diff}</span>` : '';
+
+    const row = document.createElement('div');
+    row.className = 'statrow';
+    row.innerHTML = `
+      <div class="statrow-top">
+        <div class="val-wrap a">${deltaA}<span class="val ${!tie && a>b?'win':''}" contenteditable="true" data-i="${i}" data-side="a">${s.a}</span></div>
+        <div class="label">
+          <input value="${s.label}" data-i="${i}" data-field="label" />
+          <button class="rm-row" data-i="${i}" title="Remove stat row">✕</button>
+        </div>
+        <div class="val-wrap b"><span class="val ${!tie && b>a?'win':''}" contenteditable="true" data-i="${i}" data-side="b">${s.b}</span>${deltaB}</div>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill left" style="width:${aPct}%;background:${tie?'var(--grey)':(a>b?'var(--green)':'var(--border)')}"></div>
+        <div class="bar-fill right" style="width:${bPct}%;background:${tie?'var(--grey)':(b>a?'var(--green)':'var(--border)')}"></div>
+        <div class="midline"></div>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+
+  listEl.querySelectorAll('[contenteditable]').forEach(el => {
+    el.addEventListener('blur', e => {
+      const i = Number(e.target.dataset.i);
+      const side = e.target.dataset.side;
+      const v = parseInt(e.target.textContent.trim(), 10);
+      state.stats[i][side] = isNaN(v) ? 0 : Math.max(0, Math.min(99, v));
+      saveState();
+      render();
+    });
+    el.addEventListener('keydown', e => {
+      if(e.key === 'Enter'){ e.preventDefault(); e.target.blur(); }
+    });
+  });
+
+  listEl.querySelectorAll('input[data-field="label"]').forEach(el => {
+    el.addEventListener('change', e => {
+      const i = Number(e.target.dataset.i);
+      state.stats[i].label = e.target.value.toUpperCase();
+      saveState();
+    });
+  });
+
+  listEl.querySelectorAll('.rm-row').forEach(el => {
+    el.addEventListener('click', e => {
+      const i = Number(e.target.dataset.i);
+      state.stats.splice(i, 1);
+      saveState();
+      render();
+    });
+  });
+}
+
+function render(){
+  renderPlayerFields();
+  renderStats();
+}
+
+['A','B'].forEach((L, i) => {
+  document.getElementById('name'+L).addEventListener('change', e => { state.names[i] = e.target.value; saveState(); });
+  document.getElementById('pos'+L).addEventListener('change', e => { state.pos[i] = e.target.value; saveState(); render(); });
+  document.getElementById('team'+L).addEventListener('change', e => { state.team[i] = e.target.value; saveState(); });
+
+  const slot = document.getElementById('photoSlot'+L);
+  const input = document.getElementById('photoInput'+L);
+  const removeBtn = document.getElementById('photoRemove'+L);
+
+  slot.addEventListener('click', e => {
+    if(e.target === removeBtn) return;
+    input.click();
+  });
+  input.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      state.photos[i] = ev.target.result;
+      saveState();
+      render();
+    };
+    reader.readAsDataURL(file);
+  });
+  removeBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    state.photos[i] = null;
+    saveState();
+    render();
+  });
+});
+
+document.getElementById('addStatBtn').addEventListener('click', () => {
+  state.stats.push({label:"NEW", a:70, b:70});
+  saveState();
+  render();
+});
+
+document.getElementById('presetSelect').addEventListener('change', e => {
+  const key = e.target.value;
+  if(!key) return;
+  state.stats = presets[key].map(l => ({label:l, a:70, b:70}));
+  saveState();
+  render();
+  e.target.value = '';
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  state = {
+    names: ["Player A", "Player B"],
+    pos: ["", ""],
+    team: ["", ""],
+    photos: [null, null],
+    stats: [{label:"OVR STAT", a:70, b:70}]
+  };
+  saveState();
+  render();
+});
+
+loadState().then(render);
+render(); // paint immediately from local cache, then re-render once loadState resolves
+</script>
+</body>
+</html>
