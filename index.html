@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CUT 27 Player Compare</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
   :root{
     --bg:#0b0e14;
@@ -186,6 +187,65 @@
   </div>
 
 <style>
+  .draftwrap{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:14px;}
+  @media (max-width:640px){.draftwrap{grid-template-columns:1fr;}}
+  .draftcol{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;}
+  .draftcol-head{font-size:11.5px;font-weight:700;letter-spacing:.5px;color:var(--text-dim);text-transform:uppercase;margin-bottom:8px;}
+  .draftrow{display:grid;grid-template-columns:1fr 60px 24px;gap:6px;align-items:center;margin-bottom:6px;}
+  .draftrow input{
+    background:var(--surface2);border:1px solid var(--border-soft);color:var(--text);
+    border-radius:6px;padding:6px 8px;font-size:13px;font-family:inherit;width:100%;
+  }
+  .draftrow input.dlabel{text-transform:uppercase;letter-spacing:.3px;}
+  .draftrow input.dvalue{text-align:center;}
+  .draftrow input:focus{outline:none;border-color:var(--text-faint);}
+  .draftrow .rm-draft{background:transparent;border:none;color:var(--text-faint);cursor:pointer;font-size:13px;}
+  .draftrow .rm-draft:hover{color:var(--red);}
+  .draftadd{
+    width:100%;background:var(--surface2);border:1px dashed var(--border);color:var(--text-dim);
+    border-radius:8px;padding:7px;font-size:12.5px;cursor:pointer;font-family:inherit;margin-top:2px;
+  }
+  .draftadd:hover{border-color:var(--green);color:var(--green);}
+
+  .scanbtn{
+    width:100%;background:var(--green-dim);border:1px solid var(--green);color:var(--green);
+    border-radius:8px;padding:8px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;margin-bottom:8px;
+  }
+  .scanbtn:hover{filter:brightness(1.15);}
+  .scanbtn:disabled{opacity:.6;cursor:default;}
+  .scan-status{font-size:11px;color:var(--text-faint);text-align:center;margin:-2px 0 8px;min-height:14px;}
+
+  .compare-btn{
+    width:100%;background:var(--green);color:#06210f;border:none;border-radius:var(--radius-sm);
+    padding:13px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;
+    margin-bottom:16px;letter-spacing:.3px;transition:filter .15s,transform .05s;
+  }
+  .compare-btn:hover{filter:brightness(1.08);}
+  .compare-btn:active{transform:scale(0.99);}
+  .compare-hint{font-size:11.5px;color:var(--text-faint);text-align:center;margin:-8px 0 16px;}
+</style>
+
+  <div class="draftwrap">
+    <div class="draftcol">
+      <div class="draftcol-head">Stats visible on card A</div>
+      <button class="scanbtn" id="scanBtnA" data-side="a">📷 Scan photo for stats</button>
+      <div class="scan-status" id="scanStatusA"></div>
+      <div class="draftrows" id="draftRowsA"></div>
+      <button class="draftadd" data-side="a">+ Add stat</button>
+    </div>
+    <div class="draftcol">
+      <div class="draftcol-head">Stats visible on card B</div>
+      <button class="scanbtn" id="scanBtnB" data-side="b">📷 Scan photo for stats</button>
+      <div class="scan-status" id="scanStatusB"></div>
+      <div class="draftrows" id="draftRowsB"></div>
+      <button class="draftadd" data-side="b">+ Add stat</button>
+    </div>
+  </div>
+
+  <button class="compare-btn" id="compareBtn">Compare</button>
+  <div class="compare-hint" id="compareHint">Only the stats both cards show will carry into the comparison below.</div>
+
+<style>
   .statlist{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;}
   .statrow{padding:11px 16px;border-bottom:1px solid var(--border-soft);}
   .statrow:last-child{border-bottom:none;}
@@ -276,6 +336,10 @@ let state = {
   pos: ["", ""],
   team: ["", ""],
   photos: [null, null],
+  // draftA/draftB: what you type in from each card individually — the two cards don't
+  // always show the same stats, so these stay separate until you hit Compare.
+  draftA: [],
+  draftB: [],
   stats: [],
   history: [] // [{id, ts, key, a:{name,pos,team,photo}, b:{...}, stats:[...]}, ...] most recent first
 };
@@ -291,6 +355,14 @@ function setFootnote(text){
 
 function normalizeState(s){
   if(!s.history) s.history = [];
+  // Back-compat: older saved states only have `stats` — seed drafts from it
+  // so the new per-card entry boxes aren't empty on first load.
+  if(!Array.isArray(s.draftA)){
+    s.draftA = (s.stats || []).map(st => ({label: st.label, value: st.a != null ? String(st.a) : ''}));
+  }
+  if(!Array.isArray(s.draftB)){
+    s.draftB = (s.stats || []).map(st => ({label: st.label, value: st.b != null ? String(st.b) : ''}));
+  }
   return s;
 }
 
@@ -576,8 +648,193 @@ function renderStats(){
   });
 }
 
+function renderDraft(side){
+  const L = side === 'a' ? 'A' : 'B';
+  const rows = state['draft'+L];
+  const wrap = document.getElementById('draftRows'+L);
+  wrap.innerHTML = '';
+  rows.forEach((r, i) => {
+    const row = document.createElement('div');
+    row.className = 'draftrow';
+    row.innerHTML = `
+      <input class="dlabel" value="${r.label}" data-i="${i}" data-field="label" placeholder="STAT" />
+      <input class="dvalue" value="${r.value}" data-i="${i}" data-field="value" placeholder="00" inputmode="numeric" maxlength="3" />
+      <button class="rm-draft" data-i="${i}" title="Remove stat">✕</button>
+    `;
+    wrap.appendChild(row);
+  });
+
+  wrap.querySelectorAll('input[data-field="label"]').forEach(el => {
+    el.addEventListener('change', e => {
+      const i = Number(e.target.dataset.i);
+      rows[i].label = e.target.value.toUpperCase().trim();
+      saveState();
+    });
+  });
+  wrap.querySelectorAll('input[data-field="value"]').forEach(el => {
+    el.addEventListener('change', e => {
+      const i = Number(e.target.dataset.i);
+      rows[i].value = e.target.value.trim();
+      saveState();
+    });
+  });
+  wrap.querySelectorAll('.rm-draft').forEach(el => {
+    el.addEventListener('click', e => {
+      const i = Number(e.target.dataset.i);
+      rows.splice(i, 1);
+      saveState();
+      renderDraft(side);
+    });
+  });
+}
+
+function compareDrafts(){
+  const norm = l => (l || '').trim().toUpperCase();
+  const matched = [];
+  state.draftA.forEach(rowA => {
+    const labelA = norm(rowA.label);
+    if(!labelA || rowA.value === '' || rowA.value == null) return;
+    const rowB = state.draftB.find(r => norm(r.label) === labelA && r.value !== '' && r.value != null);
+    if(!rowB) return;
+    const a = Math.max(0, Math.min(99, parseInt(rowA.value, 10) || 0));
+    const b = Math.max(0, Math.min(99, parseInt(rowB.value, 10) || 0));
+    matched.push({label: labelA, a, b});
+  });
+  state.stats = matched;
+  saveState();
+  render();
+  if(matched.length === 0){
+    setFootnote('No matching stats found between the two cards — check the labels match (e.g. both say "SPD").');
+  }
+  const statListEl = document.getElementById('statList');
+  if(statListEl) statListEl.scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+// Every label that shows up in any position preset — used as an allow-list so the
+// photo scanner doesn't mistake random card text (names, team, "LTD", etc.) for a stat.
+const allStatCodes = new Set(Object.values(presets).flat());
+
+// Upscales + sharpens contrast before handing an image to the OCR engine — small
+// card screenshots read far more reliably at 2x with the badges pushed toward
+// pure black/white instead of their original colors.
+function preprocessForOCR(photoDataUrl){
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous'; // in case the photo is a pasted URL (e.g. imgur) rather than an upload
+    img.onload = () => {
+      try{
+        const scale = 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth * scale;
+        canvas.height = img.naturalHeight * scale;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = imgData.data;
+        for(let p = 0; p < d.length; p += 4){
+          const gray = 0.299 * d[p] + 0.587 * d[p+1] + 0.114 * d[p+2];
+          const contrasted = Math.min(255, Math.max(0, (gray - 128) * 1.6 + 128));
+          d[p] = d[p+1] = d[p+2] = contrasted;
+        }
+        ctx.putImageData(imgData, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      }catch(e){ reject(e); }
+    };
+    img.onerror = reject;
+    img.src = photoDataUrl;
+  });
+}
+
+// Pairs a recognized stat-code word with the nearest recognized number word on
+// roughly the same line, using Tesseract's word bounding boxes.
+function parseStatsFromWords(words){
+  const codeRe = /^[A-Z]{2,6}$/;
+  const numRe = /^\d{1,2}$/;
+  const codes = words.filter(w => codeRe.test(w.text.toUpperCase()) && allStatCodes.has(w.text.toUpperCase()));
+  const nums = words.filter(w => numRe.test(w.text.trim()));
+  const usedNums = new Set();
+  const seenLabels = new Set();
+  const rows = [];
+  codes.forEach(c => {
+    const label = c.text.toUpperCase();
+    if(seenLabels.has(label)) return; // keep first occurrence only (cards sometimes repeat a stat in a footer row)
+    const cH = c.bbox.y1 - c.bbox.y0;
+    const cy = (c.bbox.y0 + c.bbox.y1) / 2;
+    let best = -1, bestDist = Infinity;
+    nums.forEach((n, idx) => {
+      if(usedNums.has(idx)) return;
+      const ny = (n.bbox.y0 + n.bbox.y1) / 2;
+      if(Math.abs(ny - cy) > cH * 1.8) return; // must sit on roughly the same row as the code
+      const dx = n.bbox.x0 - c.bbox.x1;
+      if(dx < -cH * 3 || dx > cH * 10) return; // number should sit right next to the code, not far off
+      const dist = Math.abs(ny - cy) * 2 + Math.abs(dx);
+      if(dist < bestDist){ bestDist = dist; best = idx; }
+    });
+    if(best >= 0){
+      usedNums.add(best);
+      seenLabels.add(label);
+      rows.push({label, value: nums[best].text.trim()});
+    }
+  });
+  return rows;
+}
+
+async function scanPhotoForStats(side){
+  const L = side === 'a' ? 'A' : 'B';
+  const i = side === 'a' ? 0 : 1;
+  const photo = state.photos[i];
+  const statusEl = document.getElementById('scanStatus'+L);
+  if(!photo){
+    if(statusEl) statusEl.textContent = 'Upload or paste the card photo above first.';
+    return;
+  }
+  if(typeof Tesseract === 'undefined'){
+    if(statusEl) statusEl.textContent = 'Scanner failed to load — type the stats in manually.';
+    return;
+  }
+  const btn = document.getElementById('scanBtn'+L);
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Reading photo…';
+  if(statusEl) statusEl.textContent = '';
+  let worker;
+  try{
+    // v5's one-shot Tesseract.recognize() was dropped — create a worker and use it instead.
+    worker = await Tesseract.createWorker('eng');
+    // Tesseract's default mode assumes a normal page of paragraphs. A card is a busy image —
+    // art, name, badges scattered everywhere — so "sparse text" mode (look for isolated chunks
+    // of text anywhere in the image, in no particular order) reads it far more reliably. The
+    // whitelist stops it from ever guessing punctuation, which only hurts here.
+    await worker.setParameters({
+      tessedit_pageseg_mode: '11',
+      tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+    });
+    const processed = await preprocessForOCR(photo).catch(() => photo); // fall back to the raw photo if preprocessing fails
+    const { data } = await worker.recognize(processed);
+    const rows = parseStatsFromWords(data.words || []);
+    if(rows.length === 0){
+      if(statusEl) statusEl.textContent = 'Couldn’t pick out any stats — try a clearer/closer photo, or type them in.';
+    }else{
+      state['draft'+L] = rows;
+      saveState();
+      renderDraft(side);
+      if(statusEl) statusEl.textContent = `Found ${rows.length} stat${rows.length===1?'':'s'} — double-check they're right before comparing.`;
+    }
+  }catch(e){
+    console.error('OCR scan failed:', e);
+    if(statusEl) statusEl.textContent = 'Something went wrong reading that photo — type the stats in manually.';
+  }finally{
+    if(worker){ try{ await worker.terminate(); }catch(e){} }
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+}
+
 function render(){
   renderPlayerFields();
+  renderDraft('a');
+  renderDraft('b');
   renderStats();
   const countEl = document.getElementById('historyCount');
   if(countEl) countEl.textContent = state.history.length;
@@ -671,10 +928,30 @@ document.getElementById('addStatBtn').addEventListener('click', () => {
   render();
 });
 
+document.querySelectorAll('.draftadd').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const side = btn.dataset.side; // 'a' or 'b'
+    state['draft'+(side==='a'?'A':'B')].push({label:'', value:''});
+    saveState();
+    renderDraft(side);
+  });
+});
+
+document.getElementById('compareBtn').addEventListener('click', () => {
+  compareDrafts();
+});
+
+document.querySelectorAll('.scanbtn').forEach(btn => {
+  btn.addEventListener('click', () => scanPhotoForStats(btn.dataset.side));
+});
+
 document.getElementById('presetSelect').addEventListener('change', e => {
   const key = e.target.value;
   if(!key) return;
-  state.stats = presets[key].map(l => ({label:l, a:70, b:70}));
+  // Seed both cards' entry boxes with this position's usual stat labels, left blank —
+  // fill in only what each leaked card actually shows, then hit Compare.
+  state.draftA = presets[key].map(l => ({label:l, value:''}));
+  state.draftB = presets[key].map(l => ({label:l, value:''}));
   saveState();
   render();
   e.target.value = '';
@@ -686,6 +963,8 @@ document.getElementById('resetBtn').addEventListener('click', () => {
     pos: ["", ""],
     team: ["", ""],
     photos: [null, null],
+    draftA: [],
+    draftB: [],
     stats: [],
     history: state.history || [] // reset the comparison, keep your saved history
   };
