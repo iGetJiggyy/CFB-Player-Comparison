@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CUT 27 Player Compare</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
   :root{
     --bg:#0b0e14;
@@ -206,6 +207,14 @@
   }
   .draftadd:hover{border-color:var(--green);color:var(--green);}
 
+  .scanbtn{
+    width:100%;background:var(--green-dim);border:1px solid var(--green);color:var(--green);
+    border-radius:8px;padding:8px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;margin-bottom:8px;
+  }
+  .scanbtn:hover{filter:brightness(1.15);}
+  .scanbtn:disabled{opacity:.6;cursor:default;}
+  .scan-status{font-size:11px;color:var(--text-faint);text-align:center;margin:-2px 0 8px;min-height:14px;}
+
   .compare-btn{
     width:100%;background:var(--green);color:#06210f;border:none;border-radius:var(--radius-sm);
     padding:13px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;
@@ -219,11 +228,15 @@
   <div class="draftwrap">
     <div class="draftcol">
       <div class="draftcol-head">Stats visible on card A</div>
+      <button class="scanbtn" id="scanBtnA" data-side="a">📷 Scan photo for stats</button>
+      <div class="scan-status" id="scanStatusA"></div>
       <div class="draftrows" id="draftRowsA"></div>
       <button class="draftadd" data-side="a">+ Add stat</button>
     </div>
     <div class="draftcol">
       <div class="draftcol-head">Stats visible on card B</div>
+      <button class="scanbtn" id="scanBtnB" data-side="b">📷 Scan photo for stats</button>
+      <div class="scan-status" id="scanStatusB"></div>
       <div class="draftrows" id="draftRowsB"></div>
       <button class="draftadd" data-side="b">+ Add stat</button>
     </div>
@@ -697,6 +710,81 @@ function compareDrafts(){
   if(statListEl) statListEl.scrollIntoView({behavior:'smooth', block:'start'});
 }
 
+// Every label that shows up in any position preset — used as an allow-list so the
+// photo scanner doesn't mistake random card text (names, team, "LTD", etc.) for a stat.
+const allStatCodes = new Set(Object.values(presets).flat());
+
+// Pairs a recognized stat-code word with the nearest recognized number word on
+// roughly the same line, using Tesseract's word bounding boxes.
+function parseStatsFromWords(words){
+  const codeRe = /^[A-Z]{2,6}$/;
+  const numRe = /^\d{1,2}$/;
+  const codes = words.filter(w => codeRe.test(w.text.toUpperCase()) && allStatCodes.has(w.text.toUpperCase()));
+  const nums = words.filter(w => numRe.test(w.text.trim()));
+  const usedNums = new Set();
+  const seenLabels = new Set();
+  const rows = [];
+  codes.forEach(c => {
+    const label = c.text.toUpperCase();
+    if(seenLabels.has(label)) return; // keep first occurrence only (cards sometimes repeat a stat in a footer row)
+    const cH = c.bbox.y1 - c.bbox.y0;
+    const cy = (c.bbox.y0 + c.bbox.y1) / 2;
+    let best = -1, bestDist = Infinity;
+    nums.forEach((n, idx) => {
+      if(usedNums.has(idx)) return;
+      const ny = (n.bbox.y0 + n.bbox.y1) / 2;
+      if(Math.abs(ny - cy) > cH * 1.4) return; // must sit on roughly the same row as the code
+      const dx = n.bbox.x0 - c.bbox.x1;
+      if(dx < -cH * 3) return; // number shouldn't be way to the left of the code
+      const dist = Math.abs(ny - cy) * 2 + Math.abs(dx);
+      if(dist < bestDist){ bestDist = dist; best = idx; }
+    });
+    if(best >= 0){
+      usedNums.add(best);
+      seenLabels.add(label);
+      rows.push({label, value: nums[best].text.trim()});
+    }
+  });
+  return rows;
+}
+
+async function scanPhotoForStats(side){
+  const L = side === 'a' ? 'A' : 'B';
+  const i = side === 'a' ? 0 : 1;
+  const photo = state.photos[i];
+  const statusEl = document.getElementById('scanStatus'+L);
+  if(!photo){
+    if(statusEl) statusEl.textContent = 'Upload or paste the card photo above first.';
+    return;
+  }
+  if(typeof Tesseract === 'undefined'){
+    if(statusEl) statusEl.textContent = 'Scanner failed to load — type the stats in manually.';
+    return;
+  }
+  const btn = document.getElementById('scanBtn'+L);
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Reading photo…';
+  if(statusEl) statusEl.textContent = '';
+  try{
+    const { data } = await Tesseract.recognize(photo, 'eng');
+    const rows = parseStatsFromWords(data.words || []);
+    if(rows.length === 0){
+      if(statusEl) statusEl.textContent = 'Couldn’t pick out any stats — try a clearer/closer photo, or type them in.';
+    }else{
+      state['draft'+L] = rows;
+      saveState();
+      renderDraft(side);
+      if(statusEl) statusEl.textContent = `Found ${rows.length} stat${rows.length===1?'':'s'} — double-check they're right before comparing.`;
+    }
+  }catch(e){
+    if(statusEl) statusEl.textContent = 'Something went wrong reading that photo — type the stats in manually.';
+  }finally{
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+}
+
 function render(){
   renderPlayerFields();
   renderDraft('a');
@@ -805,6 +893,10 @@ document.querySelectorAll('.draftadd').forEach(btn => {
 
 document.getElementById('compareBtn').addEventListener('click', () => {
   compareDrafts();
+});
+
+document.querySelectorAll('.scanbtn').forEach(btn => {
+  btn.addEventListener('click', () => scanPhotoForStats(btn.dataset.side));
 });
 
 document.getElementById('presetSelect').addEventListener('change', e => {
