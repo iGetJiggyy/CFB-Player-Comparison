@@ -49,6 +49,13 @@
   select.btn{appearance:none;-webkit-appearance:none;padding-right:30px;
     background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0l5 6 5-6z' fill='%239aa5ba'/></svg>");
     background-repeat:no-repeat;background-position:right 12px center;}
+
+  .tabs{display:flex;gap:4px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:3px;margin-bottom:20px;width:max-content;}
+  .tab{background:transparent;border:none;color:var(--text-dim);font-size:13px;font-weight:600;
+    padding:7px 16px;border-radius:6px;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:6px;}
+  .tab.active{background:var(--surface3);color:var(--text);}
+  .tab .count{background:var(--surface);color:var(--text-faint);font-size:11px;font-weight:700;border-radius:999px;padding:1px 6px;}
+  .tab.active .count{color:var(--green);}
 </style>
 <div class="page">
 
@@ -57,7 +64,7 @@
       <h1>CUT 27 Player Compare</h1>
       <span>Click a card to drop in a player photo, fill in ratings, compare</span>
     </div>
-    <div class="topbar-actions">
+    <div class="topbar-actions" id="compareActions">
       <select class="btn" id="presetSelect">
         <option value="">Load stat preset…</option>
         <option value="QB">QB</option>
@@ -71,6 +78,15 @@
       <button class="btn" id="resetBtn"><i data-icon="refresh"></i> Reset</button>
     </div>
   </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tabCompare">Compare</button>
+    <button class="tab" id="tabHistory">History <span class="count" id="historyCount">0</span></button>
+  </div>
+
+  <div id="historyView" style="display:none;"></div>
+
+  <div id="compareView">
 
 <style>
   .players{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;}
@@ -205,7 +221,36 @@
 
   <div class="footnote" id="footnote">Photos and stats are saved in this browser, so they'll still be here next time you open this page.</div>
 
+  </div>
+
 </div>
+
+<style>
+  .history-list{display:flex;flex-direction:column;gap:10px;}
+  .hcard{
+    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    padding:12px 14px;display:flex;align-items:center;gap:14px;
+  }
+  .hcard-photos{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+  .hcard-photo{width:44px;height:58px;border-radius:6px;overflow:hidden;background:var(--surface2);border:1px solid var(--border-soft);
+    display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+  .hcard-photo img{width:100%;height:100%;object-fit:cover;}
+  .hcard-photo svg{width:16px;height:16px;color:var(--text-faint);}
+  .hcard-vs{font-size:10px;color:var(--text-faint);font-weight:700;}
+  .hcard-info{flex:1;min-width:0;}
+  .hcard-names{font-size:14px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+  .hcard-names .vs-sep{color:var(--text-faint);font-weight:500;font-size:12px;}
+  .hcard-meta{font-size:12px;color:var(--text-dim);margin-top:2px;}
+  .hcard-time{font-size:11px;color:var(--text-faint);margin-top:3px;}
+  .hcard-actions{display:flex;gap:6px;flex-shrink:0;}
+  .hcard-actions button{
+    background:var(--surface2);border:1px solid var(--border);color:var(--text-dim);
+    border-radius:7px;padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;
+  }
+  .hcard-actions button:hover{border-color:var(--text-faint);color:var(--text);}
+  .hcard-actions button.danger:hover{border-color:var(--red);color:var(--red);}
+  .history-empty{color:var(--text-faint);font-size:13.5px;text-align:center;padding:40px 20px;border:1px dashed var(--border);border-radius:var(--radius);}
+</style>
 
 <script>
 const STORAGE_KEY = 'cut27-compare-state-v1';
@@ -234,8 +279,10 @@ let state = {
     {label:"TUP", a:83, b:88},
     {label:"RUN", a:84, b:78},
     {label:"PAC", a:81, b:80}
-  ]
+  ],
+  history: [] // [{id, ts, key, a:{name,pos,team,photo}, b:{...}, stats:[...]}, ...] most recent first
 };
+const MAX_HISTORY = 40;
 
 let syncEnabled = false;      // flips true once a GET to /api/state succeeds
 let saveTimer = null;
@@ -245,12 +292,17 @@ function setFootnote(text){
   if(footnoteEl) footnoteEl.textContent = text;
 }
 
+function normalizeState(s){
+  if(!s.history) s.history = [];
+  return s;
+}
+
 function loadLocal(){
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
     if(raw){
       const parsed = JSON.parse(raw);
-      if(parsed && parsed.stats) state = parsed;
+      if(parsed && parsed.stats) state = normalizeState(parsed);
     }
   }catch(e){ /* storage unavailable, fall back to default state */ }
 }
@@ -267,7 +319,7 @@ async function loadState(){
       const remote = await res.json();
       syncEnabled = true;
       if(remote && remote.stats){
-        state = remote;
+        state = normalizeState(remote);
         saveLocal();
       }
       setFootnote('Synced — changes here show up on every device that opens this page.');
@@ -280,6 +332,7 @@ async function loadState(){
 }
 
 function saveState(){
+  recordHistory();
   saveLocal(); // always keep the local copy current, instantly
   if(!syncEnabled) return;
   clearTimeout(saveTimer);
@@ -293,7 +346,131 @@ function saveState(){
 }
 
 const listEl = document.getElementById('statList');
+const historyListEl = document.getElementById('historyView');
 const sideKey = {a:0, b:1};
+
+function identityOf(i){
+  return (state.names[i] || '').trim().toLowerCase() + '|' +
+         (state.pos[i] || '').trim().toLowerCase() + '|' +
+         (state.team[i] || '').trim().toLowerCase();
+}
+
+function pairKey(){
+  return identityOf(0) + '::' + identityOf(1);
+}
+
+function recordHistory(){
+  // Only worth logging once both sides actually have a card on them
+  if(!state.photos[0] || !state.photos[1]) return;
+
+  const key = pairKey();
+  const snapshot = {
+    id: Date.now() + '-' + Math.random().toString(36).slice(2,7),
+    ts: Date.now(),
+    key,
+    a: { name: state.names[0], pos: state.pos[0], team: state.team[0], photo: state.photos[0] },
+    b: { name: state.names[1], pos: state.pos[1], team: state.team[1], photo: state.photos[1] },
+    stats: state.stats.map(s => ({...s}))
+  };
+
+  const last = state.history[0];
+  if(last && last.key === key){
+    // same matchup as the most recent entry — refresh it instead of duplicating
+    state.history[0] = { ...snapshot, id: last.id, ts: last.ts };
+  }else{
+    state.history.unshift(snapshot);
+    if(state.history.length > MAX_HISTORY) state.history.length = MAX_HISTORY;
+  }
+}
+
+function fmtTime(ts){
+  const d = new Date(ts);
+  return d.toLocaleDateString(undefined, {month:'short', day:'numeric'}) + ' · ' +
+         d.toLocaleTimeString(undefined, {hour:'numeric', minute:'2-digit'});
+}
+
+function photoOrPlaceholder(photo){
+  if(photo) return `<img src="${photo}" />`;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h3l2-2h6l2 2h3v13H4z"/><circle cx="12" cy="13" r="3.4"/></svg>`;
+}
+
+function renderHistory(){
+  document.getElementById('historyCount').textContent = state.history.length;
+
+  if(!state.history.length){
+    historyListEl.innerHTML = `<div class="history-empty">No saved comparisons yet — once you've got a photo on both sides, your matchups will start showing up here.</div>`;
+    return;
+  }
+
+  historyListEl.innerHTML = `<div class="history-list">${state.history.map(h => {
+    const ovrA = (() => { const v = h.stats.map(s=>Number(s.a)).filter(n=>!isNaN(n)); return v.length?Math.round(v.reduce((x,y)=>x+y,0)/v.length):'--'; })();
+    const ovrB = (() => { const v = h.stats.map(s=>Number(s.b)).filter(n=>!isNaN(n)); return v.length?Math.round(v.reduce((x,y)=>x+y,0)/v.length):'--'; })();
+    return `
+    <div class="hcard">
+      <div class="hcard-photos">
+        <div class="hcard-photo">${photoOrPlaceholder(h.a.photo)}</div>
+        <span class="hcard-vs">VS</span>
+        <div class="hcard-photo">${photoOrPlaceholder(h.b.photo)}</div>
+      </div>
+      <div class="hcard-info">
+        <div class="hcard-names">${h.a.name || 'Player A'} (${ovrA})<span class="vs-sep">vs</span>${h.b.name || 'Player B'} (${ovrB})</div>
+        <div class="hcard-meta">${[h.a.pos, h.a.team].filter(Boolean).join(' · ') || '—'} &nbsp;vs&nbsp; ${[h.b.pos, h.b.team].filter(Boolean).join(' · ') || '—'}</div>
+        <div class="hcard-time">${fmtTime(h.ts)} · ${h.stats.length} stats compared</div>
+      </div>
+      <div class="hcard-actions">
+        <button data-load="${h.id}">Load</button>
+        <button class="danger" data-del="${h.id}">Delete</button>
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+
+  historyListEl.querySelectorAll('[data-load]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const entry = state.history.find(h => h.id === btn.dataset.load);
+      if(!entry) return;
+      state.names = [entry.a.name, entry.b.name];
+      state.pos = [entry.a.pos, entry.b.pos];
+      state.team = [entry.a.team, entry.b.team];
+      state.photos = [entry.a.photo, entry.b.photo];
+      state.stats = entry.stats.map(s => ({...s}));
+      saveState();
+      render();
+      setTab('compare');
+    });
+  });
+
+  historyListEl.querySelectorAll('[data-del]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.history = state.history.filter(h => h.id !== btn.dataset.del);
+      saveState();
+      renderHistory();
+    });
+  });
+}
+
+function setTab(which){
+  const tabCompare = document.getElementById('tabCompare');
+  const tabHistory = document.getElementById('tabHistory');
+  const compareView = document.getElementById('compareView');
+  const compareActions = document.getElementById('compareActions');
+  if(which === 'history'){
+    tabCompare.classList.remove('active');
+    tabHistory.classList.add('active');
+    compareView.style.display = 'none';
+    compareActions.style.display = 'none';
+    historyListEl.style.display = 'block';
+    renderHistory();
+  }else{
+    tabHistory.classList.remove('active');
+    tabCompare.classList.add('active');
+    compareView.style.display = '';
+    compareActions.style.display = '';
+    historyListEl.style.display = 'none';
+  }
+}
+
+document.getElementById('tabCompare').addEventListener('click', () => setTab('compare'));
+document.getElementById('tabHistory').addEventListener('click', () => setTab('history'));
 
 function computeOVR(side){
   const vals = state.stats.map(s => Number(side==='a'?s.a:s.b)).filter(v => !isNaN(v));
@@ -396,6 +573,8 @@ function renderStats(){
 function render(){
   renderPlayerFields();
   renderStats();
+  const countEl = document.getElementById('historyCount');
+  if(countEl) countEl.textContent = state.history.length;
 }
 
 ['A','B'].forEach((L, i) => {
@@ -451,9 +630,15 @@ document.getElementById('resetBtn').addEventListener('click', () => {
     pos: ["", ""],
     team: ["", ""],
     photos: [null, null],
-    stats: [{label:"OVR STAT", a:70, b:70}]
+    stats: [{label:"OVR STAT", a:70, b:70}],
+    history: state.history || [] // reset the comparison, keep your saved history
   };
-  saveState();
+  saveLocal();
+  if(syncEnabled){
+    fetch('/api/state', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(state)
+    }).catch(() => {});
+  }
   render();
 });
 
