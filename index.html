@@ -325,26 +325,9 @@ let state = {
   photos: [null, null],
   // draftA/draftB: what you type in from each card individually — the two cards don't
   // always show the same stats, so these stay separate until you hit Compare.
-  draftA: [
-    {label:"SPD", value:"83"}, {label:"THP", value:"88"}, {label:"SAC", value:"83"},
-    {label:"MAC", value:"88"}, {label:"DAC", value:"90"}, {label:"TUP", value:"83"},
-    {label:"RUN", value:"84"}, {label:"PAC", value:"81"}
-  ],
-  draftB: [
-    {label:"SPD", value:"82"}, {label:"THP", value:"86"}, {label:"SAC", value:"87"},
-    {label:"MAC", value:"86"}, {label:"DAC", value:"87"}, {label:"TUP", value:"88"},
-    {label:"RUN", value:"78"}, {label:"PAC", value:"80"}
-  ],
-  stats: [
-    {label:"SPD", a:83, b:82},
-    {label:"THP", a:88, b:86},
-    {label:"SAC", a:83, b:87},
-    {label:"MAC", a:88, b:86},
-    {label:"DAC", a:90, b:87},
-    {label:"TUP", a:83, b:88},
-    {label:"RUN", a:84, b:78},
-    {label:"PAC", a:81, b:80}
-  ],
+  draftA: [],
+  draftB: [],
+  stats: [],
   history: [] // [{id, ts, key, a:{name,pos,team,photo}, b:{...}, stats:[...]}, ...] most recent first
 };
 const MAX_HISTORY = 40;
@@ -844,7 +827,7 @@ document.getElementById('resetBtn').addEventListener('click', () => {
     photos: [null, null],
     draftA: [],
     draftB: [],
-    stats: [{label:"OVR STAT", a:70, b:70}],
+    stats: [],
     history: state.history || [] // reset the comparison, keep your saved history
   };
   saveLocal();
