@@ -766,8 +766,11 @@ async function scanPhotoForStats(side){
   btn.disabled = true;
   btn.textContent = 'Reading photo…';
   if(statusEl) statusEl.textContent = '';
+  let worker;
   try{
-    const { data } = await Tesseract.recognize(photo, 'eng');
+    // v5's one-shot Tesseract.recognize() was dropped — create a worker and use it instead.
+    worker = await Tesseract.createWorker('eng');
+    const { data } = await worker.recognize(photo);
     const rows = parseStatsFromWords(data.words || []);
     if(rows.length === 0){
       if(statusEl) statusEl.textContent = 'Couldn’t pick out any stats — try a clearer/closer photo, or type them in.';
@@ -778,8 +781,10 @@ async function scanPhotoForStats(side){
       if(statusEl) statusEl.textContent = `Found ${rows.length} stat${rows.length===1?'':'s'} — double-check they're right before comparing.`;
     }
   }catch(e){
+    console.error('OCR scan failed:', e);
     if(statusEl) statusEl.textContent = 'Something went wrong reading that photo — type the stats in manually.';
   }finally{
+    if(worker){ try{ await worker.terminate(); }catch(e){} }
     btn.disabled = false;
     btn.textContent = originalText;
   }
