@@ -733,9 +733,9 @@ function parseStatsFromWords(words){
     nums.forEach((n, idx) => {
       if(usedNums.has(idx)) return;
       const ny = (n.bbox.y0 + n.bbox.y1) / 2;
-      if(Math.abs(ny - cy) > cH * 1.4) return; // must sit on roughly the same row as the code
+      if(Math.abs(ny - cy) > cH * 1.8) return; // must sit on roughly the same row as the code
       const dx = n.bbox.x0 - c.bbox.x1;
-      if(dx < -cH * 3) return; // number shouldn't be way to the left of the code
+      if(dx < -cH * 3 || dx > cH * 10) return; // number should sit right next to the code, not far off
       const dist = Math.abs(ny - cy) * 2 + Math.abs(dx);
       if(dist < bestDist){ bestDist = dist; best = idx; }
     });
@@ -770,6 +770,10 @@ async function scanPhotoForStats(side){
   try{
     // v5's one-shot Tesseract.recognize() was dropped — create a worker and use it instead.
     worker = await Tesseract.createWorker('eng');
+    // Tesseract's default mode assumes a normal page of paragraphs. A card is a busy image —
+    // art, name, badges scattered everywhere — so "sparse text" mode (look for isolated chunks
+    // of text anywhere in the image, in no particular order) reads it far more reliably.
+    await worker.setParameters({ tessedit_pageseg_mode: '11' });
     const { data } = await worker.recognize(photo);
     const rows = parseStatsFromWords(data.words || []);
     if(rows.length === 0){
